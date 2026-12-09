@@ -89,6 +89,7 @@ func setupTestEnvironment(t *testing.T) (http.Handler, string, uint) {
 	kuis := models.Kuis{
 		Judul:       "Kuis Dasar HTML",
 		Jenis:       "kuis",
+		Status:      "published",
 		PelajaranID: pelajaran.ID,
 		KelasID:     kelas.ID,
 		GuruID:      guru.ID,

@@ -258,7 +258,7 @@ func ListSiswaAsesmen(c *gin.Context) {
 		return
 	}
 
-	query := config.DB.Preload("Pelajaran").Where("kelas_id = ?", *siswa.KelasID)
+	query := config.DB.Preload("Pelajaran").Where("kelas_id = ? AND status <> ?", *siswa.KelasID, "draft")
 
 	if search := strings.TrimSpace(c.Query("search")); search != "" {
 		like := "%" + strings.ToLower(search) + "%"
@@ -303,7 +303,7 @@ func GetSiswaAsesmenByID(c *gin.Context) {
 
 	id := c.Param("id")
 	var kuis models.Kuis
-	if err := config.DB.Preload("Pelajaran").Preload("Guru").First(&kuis, id).Error; err != nil {
+	if err := config.DB.Preload("Pelajaran").Preload("Guru").Where("status <> ?", "draft").First(&kuis, id).Error; err != nil {
 		sendSiswaError(c, http.StatusNotFound, "Asesmen tidak ditemukan")
 		return
 	}
@@ -354,7 +354,7 @@ func MulaiSiswaAsesmen(c *gin.Context) {
 
 	id := c.Param("id")
 	var kuis models.Kuis
-	if err := config.DB.First(&kuis, id).Error; err != nil {
+	if err := config.DB.Where("status <> ?", "draft").First(&kuis, id).Error; err != nil {
 		sendSiswaError(c, http.StatusNotFound, "Asesmen tidak ditemukan")
 		return
 	}
@@ -430,7 +430,7 @@ func SimpanJawabanSiswaAsesmen(c *gin.Context) {
 
 	id := c.Param("id")
 	var kuis models.Kuis
-	if err := config.DB.First(&kuis, id).Error; err != nil {
+	if err := config.DB.Where("status <> ?", "draft").First(&kuis, id).Error; err != nil {
 		sendSiswaError(c, http.StatusNotFound, "Asesmen tidak ditemukan")
 		return
 	}
@@ -477,7 +477,7 @@ func KirimSiswaAsesmen(c *gin.Context) {
 
 	id := c.Param("id")
 	var kuis models.Kuis
-	if err := config.DB.First(&kuis, id).Error; err != nil {
+	if err := config.DB.Where("status <> ?", "draft").First(&kuis, id).Error; err != nil {
 		sendSiswaError(c, http.StatusNotFound, "Asesmen tidak ditemukan")
 		return
 	}

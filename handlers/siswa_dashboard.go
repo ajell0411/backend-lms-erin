@@ -17,7 +17,7 @@ func GetSiswaDashboard(c *gin.Context) {
 
 	// 1. Asesmen terbaru maks 3
 	var kuisList []models.Kuis
-	config.DB.Preload("Pelajaran").Preload("Guru").Where("kelas_id = ?", *siswa.KelasID).
+	config.DB.Preload("Pelajaran").Preload("Guru").Where("kelas_id = ? AND status <> ?", *siswa.KelasID, "draft").
 		Order("created_at DESC").Order("id DESC").Limit(3).Find(&kuisList)
 
 	asesmenItems := make([]AsesmenSiswaItem, 0, len(kuisList))

@@ -44,6 +44,7 @@ type guruSoalInput struct {
 type guruAsesmenInput struct {
 	Judul       string `json:"judul"`
 	Jenis       string `json:"jenis"`
+	Status      string `json:"status"`
 	KelasID     uint   `json:"kelas_id"`
 	PelajaranID uint   `json:"pelajaran_id"`
 	Tanggal     string `json:"tanggal"`
@@ -199,6 +200,14 @@ func guruSimpanMetaAsesmen(kuisID uint, mulai, selesai time.Time) {
 	})
 }
 
+func guruStatusPublikasi(status string) string {
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "published" {
+		return "published"
+	}
+	return "draft"
+}
+
 func guruMetaAsesmen(kuisID uint) *models.AsesmenMetadata {
 	var meta models.AsesmenMetadata
 	config.DB.Where("kuis_id = ?", kuisID).Limit(1).Find(&meta)
@@ -220,7 +229,15 @@ func guruAsesmenJSON(k models.Kuis) gin.H {
 	selesai, siswa := guruHitungAsesmen(k)
 	now := time.Now()
 	status := "aktif"
-	if now.After(k.Deadline) {
+	statusPublikasi := guruStatusPublikasi(k.Status)
+	jumlahSoal := len(guruBacaSoal(k.Soal))
+	if statusPublikasi == "published" && jumlahSoal == 0 {
+		statusPublikasi = "draft"
+		_ = config.DB.Model(&models.Kuis{}).Where("id = ?", k.ID).Update("status", "draft").Error
+	}
+	if statusPublikasi == "draft" {
+		status = "draft"
+	} else if now.After(k.Deadline) {
 		status = "berakhir"
 	} else if meta != nil && meta.JadwalMulai != nil && now.Before(*meta.JadwalMulai) {
 		status = "terjadwal"
@@ -234,20 +251,21 @@ func guruAsesmenJSON(k models.Kuis) gin.H {
 		}
 	}
 	return gin.H{
-		"id":             k.ID,
-		"judul":          k.Judul,
-		"jenis":          k.Jenis,
-		"kelas_id":       k.KelasID,
-		"kelas_nama":     k.Kelas.Nama,
-		"pelajaran_id":   k.PelajaranID,
-		"pelajaran_nama": k.Pelajaran.Nama,
-		"deadline":       k.Deadline,
-		"jadwal_mulai":   mulai,
-		"durasi_menit":   durasi,
-		"status":         status,
-		"jumlah_soal":    len(guruBacaSoal(k.Soal)),
-		"selesai":        selesai,
-		"jumlah_siswa":   siswa,
+		"id":               k.ID,
+		"judul":            k.Judul,
+		"jenis":            k.Jenis,
+		"kelas_id":         k.KelasID,
+		"kelas_nama":       k.Kelas.Nama,
+		"pelajaran_id":     k.PelajaranID,
+		"pelajaran_nama":   k.Pelajaran.Nama,
+		"deadline":         k.Deadline,
+		"jadwal_mulai":     mulai,
+		"durasi_menit":     durasi,
+		"status":           status,
+		"status_publikasi": statusPublikasi,
+		"jumlah_soal":      len(guruBacaSoal(k.Soal)),
+		"selesai":          selesai,
+		"jumlah_siswa":     siswa,
 	}
 }
 
@@ -306,13 +324,18 @@ func TambahGuruAsesmen(c *gin.Context) {
 		return
 	}
 	k := models.Kuis{
-		Judul: in.Judul, Jenis: in.Jenis, GuruID: guruID, PelajaranID: in.PelajaranID,
+		Judul: in.Judul, Jenis: in.Jenis, Status: "draft", GuruID: guruID, PelajaranID: in.PelajaranID,
 		KelasID: in.KelasID, Soal: "[]", Deadline: selesai,
 	}
 	if err := config.DB.Create(&k).Error; err != nil {
 		guruPortalGagal(c, http.StatusInternalServerError, "Asesmen gagal disimpan")
 		return
 	}
+	if err := config.DB.Model(&models.Kuis{}).Where("id = ?", k.ID).Update("status", "draft").Error; err != nil {
+		guruPortalGagal(c, http.StatusInternalServerError, "Status draft asesmen gagal disimpan")
+		return
+	}
+	k.Status = "draft"
 	guruSimpanMetaAsesmen(k.ID, mulai, selesai)
 	config.DB.Preload("Kelas").Preload("Pelajaran").First(&k, k.ID)
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": guruAsesmenJSON(k)})
@@ -341,11 +364,47 @@ func UbahGuruAsesmen(c *gin.Context) {
 		guruPortalGagal(c, http.StatusForbidden, "Kelas ini belum ada di Kelas Saya")
 		return
 	}
-	config.DB.Model(&models.Kuis{}).Where("id = ?", k.ID).Updates(map[string]interface{}{
+	if in.Status == "published" && len(guruBacaSoal(k.Soal)) == 0 {
+		guruPortalGagal(c, http.StatusBadRequest, "Tambahkan soal sebelum memublikasikan asesmen")
+		return
+	}
+	updates := map[string]interface{}{
 		"judul": in.Judul, "jenis": in.Jenis, "kelas_id": in.KelasID,
 		"pelajaran_id": in.PelajaranID, "deadline": selesai,
-	})
+	}
+	if in.Status == "draft" || in.Status == "published" {
+		updates["status"] = in.Status
+	}
+	config.DB.Model(&models.Kuis{}).Where("id = ?", k.ID).Updates(updates)
 	guruSimpanMetaAsesmen(k.ID, mulai, selesai)
+	config.DB.Preload("Kelas").Preload("Pelajaran").First(&k, k.ID)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": guruAsesmenJSON(k)})
+}
+
+func UbahStatusGuruAsesmen(c *gin.Context) {
+	guruID, ok := guruPortalID(c)
+	if !ok {
+		return
+	}
+	k, ok := guruKuisMilik(c, guruID)
+	if !ok {
+		return
+	}
+	var input struct {
+		Status string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || (input.Status != "draft" && input.Status != "published") {
+		guruPortalGagal(c, http.StatusBadRequest, "Status harus draft atau published")
+		return
+	}
+	if len(guruBacaSoal(k.Soal)) == 0 && input.Status == "published" {
+		guruPortalGagal(c, http.StatusBadRequest, "Tambahkan soal sebelum memublikasikan asesmen")
+		return
+	}
+	if err := config.DB.Model(&models.Kuis{}).Where("id = ?", k.ID).Update("status", input.Status).Error; err != nil {
+		guruPortalGagal(c, http.StatusInternalServerError, "Status asesmen gagal diperbarui")
+		return
+	}
 	config.DB.Preload("Kelas").Preload("Pelajaran").First(&k, k.ID)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": guruAsesmenJSON(k)})
 }

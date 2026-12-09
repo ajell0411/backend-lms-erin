@@ -105,7 +105,8 @@ type PengumpulanTugas struct {
 type Kuis struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
 	Judul       string    `json:"judul"`
-	Jenis       string    `json:"jenis"` // kuis | ujian_harian
+	Jenis       string    `json:"jenis"`                                // kuis | ujian_harian
+	Status      string    `gorm:"not null;default:draft" json:"status"` // draft | published
 	GuruID      uint      `gorm:"not null" json:"guruId"`
 	Guru        User      `json:"guru,omitempty"`
 	PelajaranID uint      `gorm:"not null" json:"pelajaranId"`

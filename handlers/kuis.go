@@ -1,4 +1,4 @@
-﻿package handlers
+package handlers
 
 import (
 	"net/http"
@@ -50,6 +50,7 @@ func CreateKuis(c *gin.Context) {
 	kuis := models.Kuis{
 		Judul:       input.Judul,
 		Jenis:       input.Jenis,
+		Status:      "draft",
 		PelajaranID: input.PelajaranID,
 		KelasID:     input.KelasID,
 		Soal:        input.Soal,

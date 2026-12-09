@@ -29,3 +29,17 @@ func TestGuruHitungNilaiMenungguPenilaianEsai(t *testing.T) {
 		t.Fatalf("expected final weighted score 80, got score=%v correct=%d pending=%v", score, correct, pending)
 	}
 }
+
+func TestGuruStatusPublikasiDefaultDraft(t *testing.T) {
+	tests := map[string]string{
+		"":            "draft",
+		"draft":       "draft",
+		"published":   "published",
+		" dipublish ": "draft",
+	}
+	for input, want := range tests {
+		if got := guruStatusPublikasi(input); got != want {
+			t.Fatalf("guruStatusPublikasi(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

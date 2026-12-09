@@ -17,17 +17,20 @@ import (
 )
 
 func autoMigrateSiswaModels() {
-	if config.DB != nil {
-		_ = config.DB.AutoMigrate(
-			&models.PengumumanDibaca{},
-			&models.SiswaPengumumanStatus{},
-			&models.SiswaAsesmenSesi{},
-			&models.SiswaPengumpulanCatatan{},
-			&models.AsesmenMetadata{},
-			&models.TugasMetadata{},
-			&models.GuruKelas{},
-			&models.Jadwal{},
-		)
+	if config.DB == nil {
+		return
+	}
+	if err := config.DB.AutoMigrate(
+		&models.PengumumanDibaca{},
+		&models.SiswaPengumumanStatus{},
+		&models.SiswaAsesmenSesi{},
+		&models.SiswaPengumpulanCatatan{},
+		&models.AsesmenMetadata{},
+		&models.TugasMetadata{},
+		&models.GuruKelas{},
+		&models.Jadwal{},
+	); err != nil {
+		log.Printf("Gagal migrasi model portal: %v", err)
 	}
 }
 
@@ -36,8 +39,7 @@ func seedDemoAsesmen() {
 		return
 	}
 	var count int64
-	config.DB.Model(&models.Kuis{}).Count(&count)
-	if count > 0 {
+	if err := config.DB.Model(&models.Kuis{}).Count(&count).Error; err != nil || count > 0 {
 		return
 	}
 
@@ -45,12 +47,10 @@ func seedDemoAsesmen() {
 	if err := config.DB.Where("role = ?", "guru").First(&guru).Error; err != nil {
 		return
 	}
-
 	var kelas models.Kelas
 	if err := config.DB.First(&kelas).Error; err != nil {
 		return
 	}
-
 	var pelajaran models.Pelajaran
 	if err := config.DB.First(&pelajaran).Error; err != nil {
 		return
@@ -76,7 +76,6 @@ func seedDemoAsesmen() {
 			{"kode": "D", "teks": "background-image"}
 		], "kunci": "B"}
 	]`
-
 	soalUjian := `[
 		{"id": 1, "nomor": 1, "teks": "Manakah atribut HTML yang digunakan untuk menentukan link tujuan pada tag <a>?", "opsi": [
 			{"kode": "A", "teks": "src"},
@@ -93,27 +92,15 @@ func seedDemoAsesmen() {
 	]`
 
 	now := time.Now()
-	kuis1 := models.Kuis{
-		Judul:       "Kuis HTML & CSS Dasar",
-		Jenis:       "kuis",
-		GuruID:      guru.ID,
-		PelajaranID: pelajaran.ID,
-		KelasID:     kelas.ID,
-		Soal:        soalKuis,
-		Deadline:    now.Add(14 * 24 * time.Hour),
+	for _, kuis := range []models.Kuis{
+		{Judul: "Kuis HTML & CSS Dasar", Jenis: "kuis", Status: "published", GuruID: guru.ID, PelajaranID: pelajaran.ID, KelasID: kelas.ID, Soal: soalKuis, Deadline: now.Add(14 * 24 * time.Hour)},
+		{Judul: "Ujian Harian Pemrograman Web", Jenis: "ujian_harian", Status: "published", GuruID: guru.ID, PelajaranID: pelajaran.ID, KelasID: kelas.ID, Soal: soalUjian, Deadline: now.Add(14 * 24 * time.Hour)},
+	} {
+		if err := config.DB.Create(&kuis).Error; err != nil {
+			log.Printf("Gagal membuat asesmen demo: %v", err)
+			return
+		}
 	}
-	config.DB.Create(&kuis1)
-
-	kuis2 := models.Kuis{
-		Judul:       "Ujian Harian Pemrograman Web",
-		Jenis:       "ujian_harian",
-		GuruID:      guru.ID,
-		PelajaranID: pelajaran.ID,
-		KelasID:     kelas.ID,
-		Soal:        soalUjian,
-		Deadline:    now.Add(14 * 24 * time.Hour),
-	}
-	config.DB.Create(&kuis2)
 }
 
 func seedAdmin() {
@@ -148,20 +135,15 @@ func seedSuperAdmin() {
 	if count > 0 {
 		return
 	}
-
 	hashed, err := bcrypt.GenerateFromPassword([]byte("superadmin123"), bcrypt.DefaultCost)
 	if err != nil {
 		log.Println("gagal hash password super admin:", err)
 		return
 	}
-
 	username := "superadmin"
 	superAdmin := models.User{
-		Nama:     "Super Admin E-CLASS",
-		Username: &username,
-		Email:    "superadmin",
-		Password: string(hashed),
-		Role:     "super_admin",
+		Nama: "Super Admin E-CLASS", Username: &username, Email: "superadmin",
+		Password: string(hashed), Role: "super_admin",
 	}
 	if err := config.DB.Create(&superAdmin).Error; err != nil {
 		log.Println("gagal membuat super admin awal:", err)
@@ -258,7 +240,6 @@ func setupRouter() *gin.Engine {
 			guru.PUT("/:id", middleware.RequireAdminWrite(), handlers.UpdateGuru)
 			guru.DELETE("/:id", middleware.RequireAdminWrite(), handlers.DeleteGuru)
 
-			// ===== Fitur Guru (Role Guru) =====
 			guru.GET("/dashboard", middleware.RequireRole("guru"), handlers.GetGuruDashboard)
 			guru.GET("/kelas", middleware.RequireRole("guru"), handlers.ListGuruKelas)
 			guru.GET("/kelas/:id", middleware.RequireRole("guru"), handlers.DetailGuruKelas)
@@ -281,6 +262,7 @@ func setupRouter() *gin.Engine {
 			guru.POST("/asesmen", middleware.RequireRole("guru"), handlers.TambahGuruAsesmen)
 			guru.GET("/asesmen/:id", middleware.RequireRole("guru"), handlers.DetailGuruAsesmen)
 			guru.PUT("/asesmen/:id", middleware.RequireRole("guru"), handlers.UbahGuruAsesmen)
+			guru.PUT("/asesmen/:id/status", middleware.RequireRole("guru"), handlers.UbahStatusGuruAsesmen)
 			guru.DELETE("/asesmen/:id", middleware.RequireRole("guru"), handlers.HapusGuruAsesmen)
 			guru.POST("/asesmen/:id/soal", middleware.RequireRole("guru"), handlers.TambahGuruSoal)
 			guru.POST("/asesmen/:id/impor-word", middleware.RequireRole("guru"), handlers.ImporWordGuruSoal)
@@ -302,7 +284,6 @@ func setupRouter() *gin.Engine {
 			siswa.PUT("/:id", middleware.RequireAdminWrite(), handlers.UpdateSiswa)
 			siswa.DELETE("/:id", middleware.RequireAdminWrite(), handlers.DeleteSiswa)
 
-			// ===== Fitur Siswa (Role Siswa) =====
 			siswa.GET("/dashboard", middleware.RequireRole("siswa"), handlers.GetSiswaDashboard)
 			siswa.GET("/pengumuman", middleware.RequireRole("siswa"), handlers.ListSiswaPengumuman)
 			siswa.POST("/pengumuman/dibaca", middleware.RequireRole("siswa"), handlers.TandaiSiswaPengumumanDibaca)
@@ -356,7 +337,6 @@ func setupRouter() *gin.Engine {
 			pelajaran.DELETE("/:id", middleware.RequireAdminWrite(), handlers.DeletePelajaran)
 		}
 
-		// ===== Pemantauan (read only): statistik dan aktivitas guru =====
 		pemantauan := api.Group("/pemantauan")
 		pemantauan.Use(middleware.VerifyToken(), middleware.RequireRole(pantau...))
 		{

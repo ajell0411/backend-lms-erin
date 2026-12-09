@@ -121,7 +121,7 @@ func ListSiswaPengumuman(c *gin.Context) {
 	// 3. Asesmen
 	if jenisFilter == "" || jenisFilter == "asesmen" {
 		var kuisList []models.Kuis
-		config.DB.Preload("Pelajaran").Preload("Guru").Where("kelas_id = ?", *siswa.KelasID).Find(&kuisList)
+		config.DB.Preload("Pelajaran").Preload("Guru").Where("kelas_id = ? AND status <> ?", *siswa.KelasID, "draft").Find(&kuisList)
 		for _, k := range kuisList {
 			guruNama := k.Guru.Nama
 			if guruNama == "" {
