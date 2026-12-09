@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,6 +22,13 @@ func setupTestEnvironment(t *testing.T) (http.Handler, string, uint) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	t.Setenv("JWT_SECRET", "test-secret-key-12345")
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Join("uploads", "tugas"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("uploads", "tugas", "petunjuk.pdf"), []byte("sample task attachment"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "eclass-siswa-test.db"))
 
 	config.ConnectDB()
