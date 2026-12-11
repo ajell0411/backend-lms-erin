@@ -25,7 +25,7 @@ type adminInput struct {
 func CreateAdmin(c *gin.Context) {
 	var input adminInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Data akun admin tidak valid"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -37,23 +37,11 @@ func CreateAdmin(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "status harus aktif atau nonaktif"})
 		return
 	}
-	if !validNumericOptional(input.Telepon) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon hanya boleh berisi angka"})
-		return
-	}
-	if !validNumericIdentifier(input.NIP) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "NIP hanya boleh berisi angka"})
-		return
-	}
 	status := "aktif"
 	if input.Status != nil {
 		status = *input.Status
 	}
 
-	if !validPassword(input.Password) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 8 karakter, hanya huruf dan angka"})
-		return
-	}
 	hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal hash password"})
@@ -82,14 +70,13 @@ func CreateAdmin(c *gin.Context) {
 		respondAccountWriteError(c, err)
 		return
 	}
-	recordAktivitas(c, "menambahkan", aktivitasJenisRole(user.Role), user.Nama)
 	c.JSON(http.StatusCreated, akunJSON(user))
 }
 
 func ListAdmin(c *gin.Context) {
 	var users []models.User
 	if err := config.DB.Where("role = ?", "admin").Find(&users).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat daftar admin"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	out := make([]gin.H, 0, len(users))
@@ -117,27 +104,19 @@ func UpdateAdmin(c *gin.Context) {
 
 	var input adminInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Data akun admin tidak valid"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if input.Role != nil && !validAccountRole(*input.Role) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Role harus admin, admin_kurikulum, atau kepala_sekolah"})
 		return
 	}
-	if input.Role != nil && *input.Role != user.Role && isCurrentUser(c, user.ID) {
+	if input.Role != nil && isCurrentUser(c, user.ID) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Admin tidak dapat mengubah role akunnya sendiri"})
 		return
 	}
 	if input.Status != nil && !validateAccountStatus(*input.Status) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "status harus aktif atau nonaktif"})
-		return
-	}
-	if !validNumericOptional(input.Telepon) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon hanya boleh berisi angka"})
-		return
-	}
-	if !validNumericIdentifier(input.NIP) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "NIP hanya boleh berisi angka"})
 		return
 	}
 
@@ -156,10 +135,6 @@ func UpdateAdmin(c *gin.Context) {
 	}
 
 	if input.Password != "" {
-		if !validPassword(input.Password) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 8 karakter, hanya huruf dan angka"})
-			return
-		}
 		hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal hash password"})
@@ -187,27 +162,16 @@ func UpdateAdmin(c *gin.Context) {
 		}
 	}
 	if err := config.DB.First(&user, user.ID).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat akun admin yang diperbarui"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	recordAktivitas(c, "mengubah", aktivitasJenisRole(user.Role), user.Nama)
 	c.JSON(http.StatusOK, akunJSON(user))
 }
 
 func DeleteAdmin(c *gin.Context) {
-	if c.GetString("role") != "super_admin" {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Hanya super admin yang dapat menghapus akun admin"})
+	if err := config.DB.Where("role = ?", "admin").Delete(&models.User{}, c.Param("id")).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	var user models.User
-	if err := config.DB.Where("role = ?", "admin").First(&user, c.Param("id")).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Admin tidak ditemukan"})
-		return
-	}
-	if err := config.DB.Delete(&user).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus admin"})
-		return
-	}
-	recordAktivitas(c, "menghapus", aktivitasJenisRole(user.Role), user.Nama)
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil dihapus"})
 }
