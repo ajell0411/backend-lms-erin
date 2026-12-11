@@ -49,16 +49,6 @@ func fetchGuru(ids []uint) ([]models.User, error) {
 
 var errInvalidGuruIDs = errors.New("Semua guru pengampu harus merupakan akun guru yang valid")
 
-func pelajaranCodeExists(kode string, excludeID uint) (bool, error) {
-	query := config.DB.Model(&models.Pelajaran{}).Where("lower(kode) = lower(?)", strings.TrimSpace(kode))
-	if excludeID > 0 {
-		query = query.Where("id <> ?", excludeID)
-	}
-	var count int64
-	err := query.Count(&count).Error
-	return count > 0, err
-}
-
 func pelajaranJSON(item models.Pelajaran) gin.H {
 	guruIDs := make([]uint, 0, len(item.Guru))
 	for _, guru := range item.Guru {
@@ -73,10 +63,12 @@ func CreatePelajaran(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Nama dan kode pelajaran wajib diisi"})
 		return
 	}
-	if exists, err := pelajaranCodeExists(*input.Kode, 0); err != nil {
+	var duplicateCount int64
+	if err := config.DB.Model(&models.Pelajaran{}).Where("LOWER(kode) = LOWER(?)", strings.TrimSpace(*input.Kode)).Count(&duplicateCount).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memeriksa kode pelajaran"})
 		return
-	} else if exists {
+	}
+	if duplicateCount > 0 {
 		c.JSON(http.StatusConflict, gin.H{"error": "Kode pelajaran sudah digunakan"})
 		return
 	}
@@ -85,11 +77,6 @@ func CreatePelajaran(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": errInvalidGuruIDs.Error()})
 		return
-	}
-	for _, guru := range guruList {
-		if !validateGuruSubjectLimit(c, guru.ID, nil, true, 0, true) {
-			return
-		}
 	}
 	item := models.Pelajaran{Nama: strings.TrimSpace(*input.Nama), Kode: strings.TrimSpace(*input.Kode)}
 	err = config.DB.Transaction(func(tx *gorm.DB) error {
@@ -177,14 +164,16 @@ func UpdatePelajaran(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Kode pelajaran wajib diisi"})
 			return
 		}
-		updates["kode"] = strings.TrimSpace(*input.Kode)
-		if exists, err := pelajaranCodeExists(*input.Kode, item.ID); err != nil {
+		var duplicateCount int64
+		if err := config.DB.Model(&models.Pelajaran{}).Where("LOWER(kode) = LOWER(?) AND id <> ?", strings.TrimSpace(*input.Kode), item.ID).Count(&duplicateCount).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memeriksa kode pelajaran"})
 			return
-		} else if exists {
+		}
+		if duplicateCount > 0 {
 			c.JSON(http.StatusConflict, gin.H{"error": "Kode pelajaran sudah digunakan"})
 			return
 		}
+		updates["kode"] = strings.TrimSpace(*input.Kode)
 	}
 	ids, updateGuru := selectedGuruIDs(input)
 	var guruList []models.User
@@ -194,11 +183,6 @@ func UpdatePelajaran(c *gin.Context) {
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": errInvalidGuruIDs.Error()})
 			return
-		}
-		for _, guru := range guruList {
-			if !validateGuruSubjectLimit(c, guru.ID, []uint{item.ID}, true, item.ID, false) {
-				return
-			}
 		}
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
@@ -228,18 +212,9 @@ func DeletePelajaran(c *gin.Context) {
 		return
 	}
 	var materiCount, tugasCount, kuisCount int64
-	if err := config.DB.Model(&models.Materi{}).Where("pelajaran_id = ?", item.ID).Count(&materiCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memeriksa penggunaan pelajaran"})
-		return
-	}
-	if err := config.DB.Model(&models.Tugas{}).Where("pelajaran_id = ?", item.ID).Count(&tugasCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memeriksa penggunaan pelajaran"})
-		return
-	}
-	if err := config.DB.Model(&models.Kuis{}).Where("pelajaran_id = ?", item.ID).Count(&kuisCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memeriksa penggunaan pelajaran"})
-		return
-	}
+	config.DB.Model(&models.Materi{}).Where("pelajaran_id = ?", item.ID).Count(&materiCount)
+	config.DB.Model(&models.Tugas{}).Where("pelajaran_id = ?", item.ID).Count(&tugasCount)
+	config.DB.Model(&models.Kuis{}).Where("pelajaran_id = ?", item.ID).Count(&kuisCount)
 	if materiCount+tugasCount+kuisCount > 0 {
 		c.JSON(http.StatusConflict, gin.H{"error": "Pelajaran tidak bisa dihapus karena masih digunakan materi atau tugas"})
 		return
