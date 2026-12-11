@@ -231,6 +231,9 @@ func ImporWordGuruSoal(c *gin.Context) {
 		guruPortalGagal(c, http.StatusNotFound, "Asesmen tidak ditemukan")
 		return
 	}
+	if guruTolakPublished(c, asesmen) {
+		return
+	}
 	header, err := c.FormFile("file")
 	if err != nil || !strings.EqualFold(filepath.Ext(header.Filename), ".docx") || header.Size > 10*1024*1024 {
 		guruPortalGagal(c, http.StatusBadRequest, "Unggah file Word .docx maksimal 10 MB")
