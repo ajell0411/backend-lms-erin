@@ -350,6 +350,9 @@ func UbahGuruAsesmen(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if guruTolakPublished(c, k) {
+		return
+	}
 	var in guruAsesmenInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		guruPortalGagal(c, http.StatusBadRequest, "Data tidak valid")
@@ -390,6 +393,9 @@ func UbahStatusGuruAsesmen(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if guruTolakPublished(c, k) {
+		return
+	}
 	var input struct {
 		Status string `json:"status"`
 	}
@@ -416,6 +422,9 @@ func HapusGuruAsesmen(c *gin.Context) {
 	}
 	k, ok := guruKuisMilik(c, guruID)
 	if !ok {
+		return
+	}
+	if guruTolakPublished(c, k) {
 		return
 	}
 	config.DB.Where("kuis_id = ?", k.ID).Delete(&models.SiswaAsesmenSesi{})
@@ -494,6 +503,9 @@ func TambahGuruSoal(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if guruTolakPublished(c, k) {
+		return
+	}
 	var in guruSoalInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		guruPortalGagal(c, http.StatusBadRequest, "Data tidak valid")
@@ -527,6 +539,9 @@ func UbahGuruSoal(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if guruTolakPublished(c, k) {
+		return
+	}
 	nomor, err := strconv.Atoi(c.Param("nomor"))
 	soal := guruBacaSoal(k.Soal)
 	if err != nil || nomor < 1 || nomor > len(soal) {
@@ -558,6 +573,9 @@ func HapusGuruSoal(c *gin.Context) {
 	}
 	k, ok := guruKuisMilik(c, guruID)
 	if !ok {
+		return
+	}
+	if guruTolakPublished(c, k) {
 		return
 	}
 	nomor, err := strconv.Atoi(c.Param("nomor"))
