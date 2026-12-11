@@ -122,6 +122,32 @@ func validateGuruLessons(c *gin.Context, input guruInput) bool {
 	return true
 }
 
+func saveGuruLessons(db *gorm.DB, user *models.User, ids []uint, set bool) error {
+	if !set {
+		return nil
+	}
+	if len(ids) == 0 {
+		return db.Model(user).Association("Pelajaran").Clear()
+	}
+	var pelajaran []models.Pelajaran
+	if err := db.Where("id IN ?", ids).Find(&pelajaran).Error; err != nil {
+		return err
+	}
+	return db.Model(user).Association("Pelajaran").Replace(&pelajaran)
+}
+
+func validateGuruLesson(c *gin.Context, field optionalUint) bool {
+	if !field.Set || field.Value == nil {
+		return true
+	}
+	var count int64
+	if err := config.DB.Model(&models.Pelajaran{}).Where("id = ?", *field.Value).Count(&count).Error; err != nil || count == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Mata pelajaran tidak ditemukan"})
+		return false
+	}
+	return true
+}
+
 func validateGuruSubjectLimit(c *gin.Context, guruID uint, proposedIDs []uint, includeCurrentSubjects bool, excludedSubjectID uint, addNewSubject bool) bool {
 	subjectIDs := make(map[uint]struct{})
 	var assignedIDs []uint
@@ -160,18 +186,18 @@ func validateGuruSubjectLimit(c *gin.Context, guruID uint, proposedIDs []uint, i
 	return true
 }
 
-func saveGuruLessons(db *gorm.DB, user *models.User, ids []uint, set bool) error {
-	if !set {
+func saveGuruLesson(user *models.User, field optionalUint) error {
+	if !field.Set {
 		return nil
 	}
-	if len(ids) == 0 {
-		return db.Model(user).Association("Pelajaran").Clear()
+	if field.Value == nil {
+		return config.DB.Model(user).Association("Pelajaran").Clear()
 	}
-	var pelajaran []models.Pelajaran
-	if err := db.Where("id IN ?", ids).Find(&pelajaran).Error; err != nil {
+	var pelajaran models.Pelajaran
+	if err := config.DB.First(&pelajaran, *field.Value).Error; err != nil {
 		return err
 	}
-	return db.Model(user).Association("Pelajaran").Replace(&pelajaran)
+	return config.DB.Model(user).Association("Pelajaran").Replace(&pelajaran)
 }
 
 func validJenisKelamin(value string) bool {
@@ -192,14 +218,6 @@ func validateGuruInput(c *gin.Context, input guruInput, creating bool) bool {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Nama, username, email, password, dan status wajib diisi"})
 		return false
 	}
-	if !validNumericOptional(input.Telepon) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon hanya boleh berisi angka"})
-		return false
-	}
-	if !validNumericIdentifier(input.NIP) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "NIP hanya boleh berisi angka"})
-		return false
-	}
 	if input.Status != nil && *input.Status != "aktif" && *input.Status != "nonaktif" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Status harus aktif atau nonaktif"})
 		return false
@@ -212,7 +230,6 @@ func validateGuruInput(c *gin.Context, input guruInput, creating bool) bool {
 }
 
 func respondGuruWriteError(c *gin.Context, err error) {
-	println("DEBUG guru write error:", err.Error())
 	if isUniqueConstraintError(err) {
 		c.JSON(http.StatusConflict, gin.H{"error": "Username atau email sudah digunakan"})
 		return
@@ -232,10 +249,6 @@ func CreateGuru(c *gin.Context) {
 	if !validateGuruLessons(c, input) {
 		return
 	}
-	if !validPassword(*input.Password) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 8 karakter, hanya huruf dan angka"})
-		return
-	}
 	hashed, err := bcrypt.GenerateFromPassword([]byte(*input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses password"})
@@ -250,13 +263,12 @@ func CreateGuru(c *gin.Context) {
 		FotoURL: normalizeOptional(input.FotoURL),
 	}
 	lessonIDs, updateLessons := selectedGuruLessons(input)
-	err = config.DB.Transaction(func(tx *gorm.DB) error {
+	if err := config.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {
 			return err
 		}
 		return saveGuruLessons(tx, &user, lessonIDs, updateLessons)
-	})
-	if err != nil {
+	}); err != nil {
 		respondGuruWriteError(c, err)
 		return
 	}
@@ -275,7 +287,7 @@ func ListGuru(c *gin.Context) {
 	}
 	if search := strings.TrimSpace(c.Query("search")); search != "" {
 		like := "%" + search + "%"
-		query = query.Where("(nama LIKE ? OR email LIKE ?)", like, like)
+		query = query.Where("nama LIKE ? OR email LIKE ?", like, like)
 	}
 	if pelajaranID := c.Query("pelajaran_id"); pelajaranID != "" {
 		query = query.Joins("JOIN pelajaran_guru ON pelajaran_guru.user_id = users.id").Where("pelajaran_guru.pelajaran_id = ?", pelajaranID).Distinct("users.*")
@@ -338,24 +350,12 @@ func UpdateGuru(c *gin.Context) {
 		updates["email"] = normalizeOptional(input.Email)
 	}
 	if input.Password != nil && *input.Password != "" {
-		if !validPassword(*input.Password) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 8 karakter, hanya huruf dan angka"})
-			return
-		}
 		hashed, err := bcrypt.GenerateFromPassword([]byte(*input.Password), bcrypt.DefaultCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses password"})
 			return
 		}
 		updates["password"] = string(hashed)
-	}
-	if !validNumericOptional(input.NIP) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "NIP hanya boleh berisi angka"})
-		return
-	}
-	if !validNumericOptional(input.Telepon) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon hanya boleh berisi angka"})
-		return
 	}
 	if input.NIP != nil {
 		updates["NIP"] = normalizeOptional(input.NIP)
@@ -375,15 +375,14 @@ func UpdateGuru(c *gin.Context) {
 	if input.FotoURL != nil {
 		updates["foto_url"] = normalizeOptional(input.FotoURL)
 	}
-	if err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if len(updates) > 0 {
-			if err := tx.Model(&user).Updates(updates).Error; err != nil {
-				return err
-			}
+	if len(updates) > 0 {
+		if err := config.DB.Model(&user).Updates(updates).Error; err != nil {
+			respondGuruWriteError(c, err)
+			return
 		}
-		return saveGuruLessons(tx, &user, lessonIDs, updateLessons)
-	}); err != nil {
-		respondGuruWriteError(c, err)
+	}
+	if err := saveGuruLessons(config.DB, &user, lessonIDs, updateLessons); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Gagal menyimpan mata pelajaran guru"})
 		return
 	}
 	if err := config.DB.Preload("Pelajaran").First(&user, user.ID).Error; err != nil {
@@ -395,11 +394,6 @@ func UpdateGuru(c *gin.Context) {
 }
 
 func DeleteGuru(c *gin.Context) {
-	var user models.User
-	if err := config.DB.Where("role = ?", "guru").First(&user, c.Param("id")).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Guru tidak ditemukan"})
-		return
-	}
 	result := config.DB.Where("role = ?", "guru").Delete(&models.User{}, c.Param("id"))
 	if result.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus guru"})
@@ -409,7 +403,6 @@ func DeleteGuru(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Guru tidak ditemukan"})
 		return
 	}
-	recordAktivitas(c, "menghapus", "guru", user.Nama)
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil dihapus"})
 }
 
