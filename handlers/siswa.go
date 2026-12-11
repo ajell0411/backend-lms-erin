@@ -95,20 +95,16 @@ func validateSiswaInput(c *gin.Context, input siswaInput, creating bool) bool {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Nama, username, email, password, dan status wajib diisi"})
 		return false
 	}
-	if !validNumericOptional(input.Telepon) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon hanya boleh berisi angka"})
-		return false
-	}
-	if !validNumericOptional(input.TeleponWali) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon wali hanya boleh berisi angka"})
-		return false
-	}
-	if !validNumericIdentifier(input.NISN) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "NISN hanya boleh berisi angka"})
-		return false
-	}
 	if input.Status != nil && *input.Status != "aktif" && *input.Status != "nonaktif" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Status harus aktif atau nonaktif"})
+		return false
+	}
+	if !validNumericOptional(input.Telepon) || !validNumericOptional(input.TeleponWali) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Nomor telepon hanya boleh berisi angka"})
+		return false
+	}
+	if !validNumericOptional(input.NISN) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "NISN hanya boleh berisi angka"})
 		return false
 	}
 	if input.TahunMasuk.Value != nil && input.TahunLulus.Value != nil && *input.TahunLulus.Value < *input.TahunMasuk.Value {
@@ -163,10 +159,6 @@ func CreateSiswa(c *gin.Context) {
 	if !validateSiswaInput(c, input, true) {
 		return
 	}
-	if !validPassword(*input.Password) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 8 karakter, hanya huruf dan angka"})
-		return
-	}
 	hashed, err := bcrypt.GenerateFromPassword([]byte(*input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses password"})
@@ -184,8 +176,8 @@ func CreateSiswa(c *gin.Context) {
 		TempatLahir: normalizeOptional(input.TempatLahir), TanggalLahir: tanggalLahir,
 		Alamat: normalizeOptional(input.Alamat), Telepon: normalizeOptional(input.Telepon),
 		NamaWali: normalizeOptional(input.NamaWali), TeleponWali: normalizeOptional(input.TeleponWali),
-		TahunMasuk: input.TahunMasuk.Value, TahunLulus: input.TahunLulus.Value, Status: normalizeOptional(input.Status), FotoURL: normalizeOptional(input.FotoURL),
-		KelasID: input.KelasID.Value,
+		TahunMasuk: input.TahunMasuk.Value, TahunLulus: input.TahunLulus.Value,
+		Status: normalizeOptional(input.Status), FotoURL: normalizeOptional(input.FotoURL), KelasID: input.KelasID.Value,
 	}
 	if input.NISN != nil && strings.TrimSpace(*input.NISN) != "" {
 		value := strings.TrimSpace(*input.NISN)
@@ -199,7 +191,6 @@ func CreateSiswa(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat siswa"})
 		return
 	}
-	recordAktivitas(c, "menambahkan", "murid", user.Nama)
 	c.JSON(http.StatusCreated, siswaJSON(user))
 }
 
@@ -220,7 +211,7 @@ func ListSiswa(c *gin.Context) {
 	}
 	if search != "" {
 		like := "%" + search + "%"
-		query = query.Where("(users.nama LIKE ? OR users.nisn LIKE ?)", like, like)
+		query = query.Where("users.nama LIKE ? OR users.nisn LIKE ?", like, like)
 	}
 	var users []models.User
 	if err := query.Preload("Kelas.Jurusan").Order("users.id").Find(&users).Error; err != nil {
@@ -273,10 +264,6 @@ func UpdateSiswa(c *gin.Context) {
 		updates["email"] = normalizeOptional(input.Email)
 	}
 	if input.Password != nil && *input.Password != "" {
-		if !validPassword(*input.Password) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 8 karakter, hanya huruf dan angka"})
-			return
-		}
 		hashed, err := bcrypt.GenerateFromPassword([]byte(*input.Password), bcrypt.DefaultCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses password"})
@@ -284,24 +271,12 @@ func UpdateSiswa(c *gin.Context) {
 		}
 		updates["password"] = string(hashed)
 	}
-	if !validNumericOptional(input.NISN) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "NISN hanya boleh berisi angka"})
-		return
-	}
-	if !validNumericOptional(input.Telepon) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon hanya boleh berisi angka"})
-		return
-	}
-	if !validNumericOptional(input.TeleponWali) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Telepon wali hanya boleh berisi angka"})
-		return
-	}
 	if input.NISN != nil {
 		value := strings.TrimSpace(*input.NISN)
 		if value == "" {
-			updates["NISN"] = nil
+			updates["nisn"] = nil
 		} else {
-			updates["NISN"] = value
+			updates["nisn"] = value
 		}
 	}
 	if input.JenisKelamin != nil {
@@ -355,16 +330,10 @@ func UpdateSiswa(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat siswa"})
 		return
 	}
-	recordAktivitas(c, "mengubah", "murid", user.Nama)
 	c.JSON(http.StatusOK, siswaJSON(user))
 }
 
 func DeleteSiswa(c *gin.Context) {
-	var user models.User
-	if err := config.DB.Where("role = ?", "siswa").First(&user, c.Param("id")).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Siswa tidak ditemukan"})
-		return
-	}
 	result := config.DB.Where("role = ?", "siswa").Delete(&models.User{}, c.Param("id"))
 	if result.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus siswa"})
@@ -374,6 +343,5 @@ func DeleteSiswa(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Siswa tidak ditemukan"})
 		return
 	}
-	recordAktivitas(c, "menghapus", "murid", user.Nama)
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil dihapus"})
 }
