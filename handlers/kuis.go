@@ -135,6 +135,9 @@ func UpdateKuis(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Bukan kuis milikmu"})
 		return
 	}
+	if guruTolakPublished(c, kuis) {
+		return
+	}
 
 	var input kuisInput
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -175,6 +178,9 @@ func DeleteKuis(c *gin.Context) {
 	userID, _ := getUserIDFromContext(c)
 	if role == "guru" && kuis.GuruID != userID {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Bukan kuis milikmu"})
+		return
+	}
+	if guruTolakPublished(c, kuis) {
 		return
 	}
 
