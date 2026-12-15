@@ -103,6 +103,13 @@ func seedDemoAsesmen() {
 	}
 }
 
+func envOr(k, d string) string {
+    if v := os.Getenv(k); v != "" {
+        return v
+    }
+    return d
+}
+
 func seedAdmin() {
 	var count int64
 	config.DB.Model(&models.User{}).Where("role = ?", "admin").Count(&count)
@@ -110,7 +117,7 @@ func seedAdmin() {
 		return
 	}
 
-	hashed, err := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
+	hashed, err := bcrypt.GenerateFromPassword([]byte(envOr("ADMIN_PASSWORD", "admin123")), bcrypt.DefaultCost)
 	if err != nil {
 		log.Println("gagal hash password admin:", err)
 		return
@@ -135,7 +142,7 @@ func seedSuperAdmin() {
 	if count > 0 {
 		return
 	}
-	hashed, err := bcrypt.GenerateFromPassword([]byte("superadmin123"), bcrypt.DefaultCost)
+	hashed, err := bcrypt.GenerateFromPassword([]byte(envOr("SUPERADMIN_PASSWORD", "superadmin123")), bcrypt.DefaultCost)
 	if err != nil {
 		log.Println("gagal hash password super admin:", err)
 		return
@@ -239,6 +246,10 @@ func setupRouter() *gin.Engine {
 			guru.GET("/:id", middleware.RequireRole(pantau...), handlers.GetGuruByID)
 			guru.PUT("/:id", middleware.RequireAdminWrite(), handlers.UpdateGuru)
 			guru.DELETE("/:id", middleware.RequireAdminWrite(), handlers.DeleteGuru)
+    api.GET("/siswa/impor/template", middleware.VerifyToken(), middleware.RequireAdminWrite(), handlers.TemplateImporSiswa)
+    api.POST("/siswa/impor", middleware.VerifyToken(), middleware.RequireAdminWrite(), handlers.ImporSiswa)
+    api.GET("/guru/impor/template", middleware.VerifyToken(), middleware.RequireAdminWrite(), handlers.TemplateImporGuru)
+    api.POST("/guru/impor", middleware.VerifyToken(), middleware.RequireAdminWrite(), handlers.ImporGuru)
 
 			guru.GET("/dashboard", middleware.RequireRole("guru"), handlers.GetGuruDashboard)
 			guru.GET("/kelas", middleware.RequireRole("guru"), handlers.ListGuruKelas)
