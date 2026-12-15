@@ -1,4 +1,4 @@
-package handlers
+﻿package handlers
 
 import (
 	"net/http"
@@ -209,11 +209,20 @@ func HapusGuruKelas(c *gin.Context) {
 
 // BackfillGuruKelas mengisi guru_kelas dari materi/tugas/kuis yang sudah ada, supaya Kelas Saya tidak kosong.
 func BackfillGuruKelas() {
-	if config.DB == nil {
-		return
-	}
-	for _, tabel := range []string{"materis", "tugas", "kuis", "jadwals"} {
-		config.DB.Exec("INSERT OR IGNORE INTO guru_kelas (guru_id, kelas_id, pelajaran_id, created_at) " +
-			"SELECT DISTINCT guru_id, kelas_id, pelajaran_id, CURRENT_TIMESTAMP FROM " + tabel)
-	}
+    if config.DB == nil {
+        return
+    }
+    tx := config.DB.Begin()
+    if tx.Error != nil {
+        return
+    }
+    for _, tabel := range []string{"materis", "tugas", "kuis", "jadwals"} {
+        err := tx.Exec("INSERT OR IGNORE INTO guru_kelas (guru_id, kelas_id, pelajaran_id, created_at) " +
+            "SELECT DISTINCT guru_id, kelas_id, pelajaran_id, CURRENT_TIMESTAMP FROM " + tabel).Error
+        if err != nil {
+            tx.Rollback()
+            return
+        }
+    }
+    tx.Commit()
 }
