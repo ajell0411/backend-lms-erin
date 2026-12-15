@@ -5,3 +5,11 @@ guru.json
 login.json
 tugas-baru.json
 uploads/
+
+*.bak
+*.bak-*
+*.db
+*.db-wal
+*.db-shm
+.env
+uploads/
